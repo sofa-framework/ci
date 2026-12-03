@@ -54,7 +54,7 @@ def downloadArchives(github_token, owner, repo, workflow_file, dest_directory, n
     if event != "any":
         url += f"&event={event}"
     logs.msg_log(f'Requesting from url {url}')
-    res = requests.get(url)
+    res = requests.get(url,headers=HEADERS)
     JS = res.json()
 
     if res.status_code != 200:
@@ -76,7 +76,7 @@ def downloadArchives(github_token, owner, repo, workflow_file, dest_directory, n
     binaries_JS = []
     for i in range(numbers):
         binaries_adress.append(JS['workflow_runs'][i]['artifacts_url'])
-        binaries_JS.append(requests.get(binaries_adress[i]).json())
+        binaries_JS.append(requests.get(binaries_adress[i], headers=HEADERS).json())
 
         os_avail = { os_name : False for os_name in os_names }
         for j in range(int(binaries_JS[i]['total_count'])):
