@@ -1,6 +1,7 @@
 import requests, zipfile, io, os
 from datetime import date
 import argparse
+import time
 
 
 OS_NAMES = ["ubuntu", "macos", "windows"]
@@ -111,7 +112,15 @@ def downloadArchives(github_token, owner, repo, workflow_file, dest_directory, n
                         logs.msg_log(f' - Found {cat[i]} binaries for OS {osName} at adress {binaryAdress}')
                         logs.msg_log(f'   - Binaries are {(date.today() - binaryCreaterDate).days} days old and will expire in {(binaryExpiredDate - date.today()).days} days.')
                         logs.msg_log(f'   - Downloading ZIP...')
-                        r = requests.get(binaryAdress,headers=HEADERS)
+
+                        r = requests.get(binaryAdress, headers=HEADERS)
+                        attempt = 0
+                        while r.status_code >= 500 and attempt < 4 :
+                            logs.msg_warning(f'Got {r.status_code}, retrying in {5 * 2 ** attempt}s...')
+                            time.sleep(5 * 2 ** attempt)
+                            r = requests.get(binaryAdress, headers=HEADERS)
+                            attempt += 1
+
                         if r.ok :
                             z = zipfile.ZipFile(io.BytesIO(r.content))
                             logs.msg_log(f'   - Extracting it into {extract_dir}...')
