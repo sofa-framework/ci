@@ -60,6 +60,8 @@ RUN apt-get update && apt-get upgrade -y \
         libtinyxml2-dev \
         xorg-dev \
         libgtk-3-dev \
+        libsuitesparse-dev \
+        libopenblas-dev \
     && apt-get clean -y && rm -rf /var/lib/apt/lists/*
 
 ENV DEBIAN_FRONTEND noninteractive
