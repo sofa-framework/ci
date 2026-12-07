@@ -1,46 +1,44 @@
+# Stage 1: download and unpack the binaries (the zips never reach the final image)
+FROM ubuntu:22.04 AS fetch
+
+ARG BINARIES_BRANCH=master
+ARG BINARIES_CONFIG=standard
+RUN apt-get update && apt-get install -y unzip \
+    && rm -rf /var/lib/apt/lists/*
+ADD https://ci.inria.fr/sofa-ci-dev/job/nightly-generate-binaries/CI_BRANCH=${BINARIES_BRANCH},CI_SCOPE=${BINARIES_CONFIG}/lastSuccessfulBuild/artifact/Linux/*zip*/Linux.zip \
+    /tmp/sofa/
+RUN mkdir -p /tmp/sofa/zip /sofa_root \
+    && unzip /tmp/sofa/Linux.zip -d /tmp/sofa/zip \
+    && unzip /tmp/sofa/zip/Linux/SOFA_*.zip -d /tmp/sofa/binaries \
+    && mv /tmp/sofa/binaries/SOFA_*/* /sofa_root \
+    && chmod +x /sofa_root/bin/runSofa*
+
+
+# Stage 2: final image
 FROM ubuntu:22.04
 
 SHELL ["/bin/bash", "-c"]
 
-# ADD "https://www.sofa-framework.org/rand/" ForceNoCache
-
 RUN useradd --no-log-init sofa --uid 1000 --home /home/sofa --create-home --shell /bin/bash
 ENV HOME="/home/sofa"
 
-RUN apt-get update && apt-get upgrade -y
-
-# Install tools
-RUN apt-get install -y \
-    zip \
-    unzip
+# Install tools and runtime dependencies
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y \
+        zip \
+        unzip \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y libopengl0 libqt5webenginecore5 \
+    && apt-get clean -y && rm -rf /var/lib/apt/lists/*
 
 # Install SOFA binaries
 ARG BINARIES_BRANCH=master
 ARG BINARIES_CONFIG=standard
 ENV SOFA_ROOT=/opt/sofa
-RUN mkdir -p "$SOFA_ROOT" "/tmp/sofa/zip" "/tmp/sofa/binaries"
-ADD https://ci.inria.fr/sofa-ci-dev/job/nightly-generate-binaries/CI_BRANCH=${BINARIES_BRANCH},CI_SCOPE=${BINARIES_CONFIG}/lastSuccessfulBuild/artifact/Linux/*zip*/Linux.zip \
-    /tmp/sofa
-RUN unzip /tmp/sofa/Linux.zip -d /tmp/sofa/zip \
-    && unzip /tmp/sofa/zip/Linux/SOFA_*.zip -d /tmp/sofa/binaries
-RUN mv /tmp/sofa/binaries/SOFA_*/* $SOFA_ROOT \
-    && rm -rf /tmp/sofa \
-    && chmod +x $SOFA_ROOT/bin/runSofa* \
-    && chown -R sofa:sofa $SOFA_ROOT
+COPY --from=fetch --chown=sofa:sofa /sofa_root $SOFA_ROOT
 RUN ln -sf $SOFA_ROOT/bin/runSofa /bin/runSofa
-RUN DEBIAN_FRONTEND=noninteractive apt-get install -y libopengl0 libqt5webenginecore5
-#RUN apt-get install -y \
-#    libdbus-1-3 libfontconfig1 libfreetype6 \
-#    libgl1-mesa-glx libglib2.0-0 libopengl0 \
-#    libx11-xcb1 libxrender1
 
 # Init WORKDIR
 WORKDIR "$SOFA_ROOT"
-
-# Cleanup
-RUN apt-get clean -y \
-    && apt-get autoremove -y \
-    && rm -rf /tmp/*
 
 # In-process env settings
 COPY docker-entrypoint.sh /
