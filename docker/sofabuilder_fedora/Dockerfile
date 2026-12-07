@@ -46,6 +46,8 @@ RUN dnf install -y -q http://download1.rpmfusion.org/free/fedora/rpmfusion-free-
         xorg-x11-server-devel \
         gtk3-devel \
         boost-devel \
+        suitesparse-devel \
+        openblas-devel \
     && dnf clean all && rm -rf /var/cache/dnf /var/cache/libdnf5
 
 
