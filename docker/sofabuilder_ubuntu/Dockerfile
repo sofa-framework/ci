@@ -84,11 +84,17 @@ RUN curl -fsSL -o /tmp/cmake.sh https://github.com/Kitware/CMake/releases/downlo
 ###################################
 #
 # Install CUDA
+# Same as cuda-toolkit-12-9 minus the metapackage's cuda-tools (Nsight, profilers, debuggers...),
+# cuda-documentation and cuda-nvml-dev. nvcc and ALL runtime/-dev libraries are kept
+# (cudart, cublas, cusparse, cusolver, cufft, curand, npp, nvrtc, ... as needed by plugins / cuDSS).
 RUN wget -O /tmp/cuda-keyring_1.1-1_all.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb \
     && dpkg -i /tmp/cuda-keyring_1.1-1_all.deb \
     && rm -f /tmp/cuda-keyring_1.1-1_all.deb \
     && apt-get update \
-    && apt-get -y install cuda-toolkit-12-9 \
+    && apt-get -y install \
+        cuda-compiler-12-9 \
+        cuda-libraries-dev-12-9 \
+        cuda-toolkit-12-9-config-common \
     && apt-get clean -y && rm -rf /var/lib/apt/lists/*
 ENV VM_HAS_CUDA="true"
 ENV PATH=$PATH:/usr/local/cuda/bin
