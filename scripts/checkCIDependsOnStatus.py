@@ -19,4 +19,6 @@ if __name__ == "__main__":
     # Publish ci depends on message and set action status
     status = CP.check_ci_depends_on(pr_data, pr_sha, dependency_dict=dependency_dict, is_merged_dict=is_merged_dict)
 
+    if not(status):
+        print("❌ ci-depends-on requirements have not been met.")
     sys.exit( not(status) )
