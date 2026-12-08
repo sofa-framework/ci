@@ -286,8 +286,7 @@ def check_ci_depends_on(pr_data, pr_sha, dependency_dict = None, is_merged_dict 
     message = "**[ci-depends-on]** detected."
 
     if len(dependency_dict) == 0:
-        update_action_status(f"https://api.github.com/repos/sofa-framework/sofa/statuses/{pr_sha}", "[ci-depends-on]", "success", "No dependency found in description.")
-        return
+        return True
 
     PRReady = True
     OnePRMerged = False
@@ -297,7 +296,6 @@ def check_ci_depends_on(pr_data, pr_sha, dependency_dict = None, is_merged_dict 
 
     if PRReady:
         message += "\n\n All dependencies are merged/closed. Congrats! :+1:"
-        update_action_status(f"https://api.github.com/repos/sofa-framework/sofa/statuses/{pr_sha}", "[ci-depends-on]", "success", "Dependencies are OK.")
     else:
         message += "\n\n To unlock the merge button, you must"
         for key in dependency_dict:
@@ -319,9 +317,9 @@ def check_ci_depends_on(pr_data, pr_sha, dependency_dict = None, is_merged_dict 
                     dep = dependency_dict[key]
                     message += f"\n- {dep['pr_url']}"
 
-        update_action_status(f"https://api.github.com/repos/sofa-framework/sofa/statuses/{pr_sha}", "[ci-depends-on]", "failure", "Please follow instructions in comments.")
-
     publish_github_message(message, PR_NUMBER)
+
+    return PRReady
 
 
 # ========================================================================
