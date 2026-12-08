@@ -269,7 +269,7 @@ def update_action_status(statusesUrl, context, state, description, target_url=No
     payload = {"context": context, "state": state, "description": description}
     if target_url is not None:
         payload["target_url"] = target_url
-    response = requests.post(statusesUrl, headers=HEADERS, json=payload)
+    response = requests.post(statusesUrl, headers=POST_HEADERS, json=payload)
     if response.status_code == 201:
         print(f"✅ Status correctly updated")
         return response.json()
