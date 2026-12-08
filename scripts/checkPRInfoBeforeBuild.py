@@ -3,6 +3,10 @@
 import os, re, requests
 
 GITHUB_TOKEN = os.getenv('GITHUB_TOKEN')
+POST_GITHUB_TOKEN = os.getenv('GH_TOKEN')
+if(POST_GITHUB_TOKEN == "" ) :
+    POST_GITHUB_TOKEN = GITHUB_TOKEN
+
 PR_NUMBER = os.getenv('PR_NUMBER')
 
 
@@ -23,6 +27,11 @@ HEADERS = {
     "Authorization": f"Bearer {GITHUB_TOKEN}",
     "Accept": "application/vnd.github.v3+json"
 }
+# Headers for posting
+POST_HEADERS = {
+    "Authorization": f"Bearer {POST_GITHUB_TOKEN}",
+    "Accept": "application/vnd.github.v3+json"
+}
 
 
 # Flags to determine actions
@@ -39,11 +48,11 @@ def fetch_pr_data():
     if not hasattr(fetch_pr_data, "_cache"):
         pr_url = f"{API_URL}/pulls/{PR_NUMBER}"
         response = requests.get(pr_url, headers=HEADERS)
-    
+
         if response.status_code != 200:
             print(f"Failed to fetch pull request details: {response.status_code}")
             exit(1)
-        
+
         fetch_pr_data._cache = response.json()
     return fetch_pr_data._cache
 
@@ -179,7 +188,7 @@ def extract_ci_depends_on(pr_data):
         # match = re.search(r'\[with-all-tests\]', line)
         # if match:
         #     with_all_tests_found = True
-    
+
     return dependency_dict, is_merged_dict
 
 # ========================================================================
@@ -244,7 +253,7 @@ def publish_github_message(message, prNB):
     url = f"{API_URL}/issues/{prNB}/comments"
     payload = {"body": message}
 
-    response = requests.post(url, headers=HEADERS, json=payload)
+    response = requests.post(url, headers=POST_HEADERS, json=payload)
 
     if response.status_code == 201:
         print(f"✅ Comment successfully posted to PR #{prNB}")
@@ -260,7 +269,7 @@ def update_action_status(statusesUrl, context, state, description, target_url=No
     payload = {"context": context, "state": state, "description": description}
     if target_url is not None:
         payload["target_url"] = target_url
-    response = requests.post(statusesUrl, headers=HEADERS, json=payload)
+    response = requests.post(statusesUrl, headers=POST_HEADERS, json=payload)
     if response.status_code == 201:
         print(f"✅ Status correctly updated")
         return response.json()
@@ -277,8 +286,7 @@ def check_ci_depends_on(pr_data, pr_sha, dependency_dict = None, is_merged_dict 
     message = "**[ci-depends-on]** detected."
 
     if len(dependency_dict) == 0:
-        update_action_status(f"https://api.github.com/repos/sofa-framework/sofa/statuses/{pr_sha}", "[ci-depends-on]", "success", "No dependency found in description.")
-        return
+        return True
 
     PRReady = True
     OnePRMerged = False
@@ -288,7 +296,6 @@ def check_ci_depends_on(pr_data, pr_sha, dependency_dict = None, is_merged_dict 
 
     if PRReady:
         message += "\n\n All dependencies are merged/closed. Congrats! :+1:"
-        update_action_status(f"https://api.github.com/repos/sofa-framework/sofa/statuses/{pr_sha}", "[ci-depends-on]", "success", "Dependencies are OK.")
     else:
         message += "\n\n To unlock the merge button, you must"
         for key in dependency_dict:
@@ -310,9 +317,9 @@ def check_ci_depends_on(pr_data, pr_sha, dependency_dict = None, is_merged_dict 
                     dep = dependency_dict[key]
                     message += f"\n- {dep['pr_url']}"
 
-        update_action_status(f"https://api.github.com/repos/sofa-framework/sofa/statuses/{pr_sha}", "[ci-depends-on]", "failure", "Please follow instructions in comments.")
-
     publish_github_message(message, PR_NUMBER)
+
+    return PRReady
 
 
 # ========================================================================
@@ -333,7 +340,7 @@ if __name__ == "__main__":
         # if is_draft_pr :           # ---
         #                            # Give insight here ..
         #    exit(0)                 # ---
-        
+
         # Export PR information (url, name, sha)
         pr_sha = export_pr_sha(pr_data)
 
@@ -342,9 +349,6 @@ if __name__ == "__main__":
 
         # Extract dependency repositories
         dependency_dict, is_merged_dict = extract_ci_depends_on(pr_data)
-
-        # Publish ci depends on message and set action status
-        check_ci_depends_on(pr_data, pr_sha, dependency_dict=dependency_dict, is_merged_dict=is_merged_dict)
 
         # Check wether this PR touhces a pixi file and if it has been made by the bot
         pixi_file_touched, only_pixi_file_touched = check_for_pixi_modification()
