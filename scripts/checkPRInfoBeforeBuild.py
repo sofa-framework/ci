@@ -3,6 +3,10 @@
 import os, re, requests
 
 GITHUB_TOKEN = os.getenv('GITHUB_TOKEN')
+POST_GITHUB_TOKEN = os.getenv('GH_TOKEN')
+if(POST_GITHUB_TOKEN == "" ) :
+    POST_GITHUB_TOKEN = GITHUB_TOKEN
+
 PR_NUMBER = os.getenv('PR_NUMBER')
 
 
@@ -23,6 +27,11 @@ HEADERS = {
     "Authorization": f"Bearer {GITHUB_TOKEN}",
     "Accept": "application/vnd.github.v3+json"
 }
+# Headers for posting
+POST_HEADERS = {
+    "Authorization": f"Bearer {POST_GITHUB_TOKEN}",
+    "Accept": "application/vnd.github.v3+json"
+}
 
 
 # Flags to determine actions
@@ -39,11 +48,11 @@ def fetch_pr_data():
     if not hasattr(fetch_pr_data, "_cache"):
         pr_url = f"{API_URL}/pulls/{PR_NUMBER}"
         response = requests.get(pr_url, headers=HEADERS)
-    
+
         if response.status_code != 200:
             print(f"Failed to fetch pull request details: {response.status_code}")
             exit(1)
-        
+
         fetch_pr_data._cache = response.json()
     return fetch_pr_data._cache
 
@@ -179,7 +188,7 @@ def extract_ci_depends_on(pr_data):
         # match = re.search(r'\[with-all-tests\]', line)
         # if match:
         #     with_all_tests_found = True
-    
+
     return dependency_dict, is_merged_dict
 
 # ========================================================================
@@ -244,7 +253,7 @@ def publish_github_message(message, prNB):
     url = f"{API_URL}/issues/{prNB}/comments"
     payload = {"body": message}
 
-    response = requests.post(url, headers=HEADERS, json=payload)
+    response = requests.post(url, headers=POST_HEADERS, json=payload)
 
     if response.status_code == 201:
         print(f"✅ Comment successfully posted to PR #{prNB}")
@@ -333,7 +342,7 @@ if __name__ == "__main__":
         # if is_draft_pr :           # ---
         #                            # Give insight here ..
         #    exit(0)                 # ---
-        
+
         # Export PR information (url, name, sha)
         pr_sha = export_pr_sha(pr_data)
 
