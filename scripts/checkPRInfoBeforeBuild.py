@@ -352,9 +352,6 @@ if __name__ == "__main__":
         # Extract dependency repositories
         dependency_dict, is_merged_dict = extract_ci_depends_on(pr_data)
 
-        # Publish ci depends on message and set action status
-        check_ci_depends_on(pr_data, pr_sha, dependency_dict=dependency_dict, is_merged_dict=is_merged_dict)
-
         # Check wether this PR touhces a pixi file and if it has been made by the bot
         pixi_file_touched, only_pixi_file_touched = check_for_pixi_modification()
 
