@@ -142,7 +142,7 @@ def commit():
         print("Nothing to commit: the Regression branch could not be created.")
         return
     # The OS name is the reference folder name, e.g. ubuntu / fedora / macos / windows
-    message = f"{os_name()} references from PR {payload['pr_number']} commit {build_commit_hash()}"
+    message = f"{os_name()} references from {payload['pr_repo']}#{payload['pr_number']} commit {build_commit_hash()}"
     subprocess.run(["gh", "auth", "setup-git"], check=False)
 
     top = git("rev-parse", "--show-toplevel", capture=True).stdout.strip()
