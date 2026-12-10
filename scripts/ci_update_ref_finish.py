@@ -7,7 +7,7 @@ edited: the comment lists the `[ci-depends-on ...]` entry the user must add when
 branch of Regression.
 
 Terminology: INPUT-PR (PR_URL), DEP-PR (existing `ci-depends-on`), REF-PR (opened here).
-Environment: GH_TOKEN, PR_URL, CI_UPDATE_REF (JSON of ci_update_ref_setup.py), GITHUB_REPOSITORY, GITHUB_RUN_ID.
+Environment: GITHUB_TOKEN (the bot token), PR_URL, CI_UPDATE_REF (JSON of ci_update_ref_setup.py), GITHUB_REPOSITORY, GITHUB_RUN_ID.
 """
 import json
 import os
@@ -16,10 +16,9 @@ import sys
 
 import requests
 
-if not os.environ.get("GH_TOKEN") or not os.environ.get("PR_URL"):
-    print("Error: GH_TOKEN and PR_URL are required.")
+if not os.environ.get("GITHUB_TOKEN") or not os.environ.get("PR_URL"):
+    print("Error: GITHUB_TOKEN and PR_URL are required.")
     sys.exit(1)
-os.environ.setdefault("GITHUB_TOKEN", os.environ["GH_TOKEN"])
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ci_update_ref_setup import parse_pr_url  # noqa: E402  (importing it also sets PR_NUMBER and pr_info.API_URL)

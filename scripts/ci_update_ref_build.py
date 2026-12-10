@@ -8,7 +8,7 @@ Every reference lives in the Regression plugin ($REGRESSION_DIR): the regression
 must declare a reference directory under `$REGRESSION_DIR`.
 
 Environment: CI_UPDATE_REF (JSON of ci_update_ref_setup.py), SRC_DIR, BUILD_DIR, REGRESSION_DIR,
-             BUILD_COMMIT (hash or HEAD), GH_TOKEN (used by `gh auth setup-git`).
+             BUILD_COMMIT (hash or HEAD). Git pushes with the credentials set up by the git-auth action of the job.
 """
 import json
 import os
@@ -143,7 +143,6 @@ def commit():
         return
     # The OS name is the reference folder name, e.g. ubuntu / fedora / macos / windows
     message = f"{os_name()} references from {payload['pr_repo']}#{payload['pr_number']} commit {build_commit_hash()}"
-    subprocess.run(["gh", "auth", "setup-git"], check=False)
 
     top = git("rev-parse", "--show-toplevel", capture=True).stdout.strip()
     pathspecs = sorted({os.path.relpath(folder, top).replace(os.sep, "/") for folder in reference_folders(payload["scenes"])})

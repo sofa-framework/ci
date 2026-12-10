@@ -11,7 +11,7 @@ The INPUT-PR (environment PR_URL, e.g. https://github.com/sofa-framework/SofaPyt
   structure, so that the build checks it out instead of the default branch of its repository.
 In both cases the `[ci-depends-on ...]` tags of the INPUT-PR description are honored.
 
-Environment: GH_TOKEN, PR_URL, GITHUB_ENV.
+Environment: GITHUB_TOKEN (the bot token), PR_URL, GITHUB_ENV.
 Terminology: INPUT-PR, DEP-PR (ci-depends-on) and REF-PR (see the finish script).
 """
 import json
@@ -37,11 +37,10 @@ def parse_pr_url(url):
 
 
 # checkPRInfoBeforeBuild.py reads its configuration (GITHUB_TOKEN, PR_NUMBER) at import time
-if not os.environ.get("GH_TOKEN") or not os.environ.get("PR_URL"):
-    print("Error: GH_TOKEN and PR_URL are required.")
+if not os.environ.get("GITHUB_TOKEN") or not os.environ.get("PR_URL"):
+    print("Error: GITHUB_TOKEN and PR_URL are required.")
     sys.exit(1)
 PR_REPO, PR_NUMBER = parse_pr_url(os.environ["PR_URL"])
-os.environ.setdefault("GITHUB_TOKEN", os.environ["GH_TOKEN"])
 os.environ["PR_NUMBER"] = PR_NUMBER
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
