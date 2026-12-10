@@ -1,8 +1,9 @@
 #!python
 """Setup job of CI_generate_regression_references.
 
-Parses the SOFA-PR description (tags, `[ci-update-ref {json}]`), resolves the repositories that will receive the
-references, creates the branches `ci/add_sofa_prXXXX_references` and exports the build inputs.
+Parses the SOFA-PR description (tags, `[ci-update-ref {json}]`), resolves the Regression repository and the start
+point of the branch `ci/add_sofa_prXXXX_references` (every reference lives in the Regression plugin), creates that
+branch and exports the build inputs.
 
 Environment: GH_TOKEN, PR_NUMBER, GITHUB_ENV (as for checkPRInfoBeforeBuild.py).
 Terminology: SOFA-PR, DEP-PR (ci-depends-on) and REF-PR (see the finish script).
@@ -27,6 +28,7 @@ API = "https://api.github.com"
 PR_NUMBER = os.environ["PR_NUMBER"]
 BRANCH = f"ci/add_sofa_pr{PR_NUMBER}_references"
 DEFAULT_ORG = "sofa-framework"
+REGRESSION_REPO = "Regression"  # the only repository receiving references
 SH_BUILDERS = ["sh-ubuntu_gcc_release", "sh-fedora_clang_release", "sh-macos_clang_release"]
 PIXI_BUILDERS = ["windows-latest"]  # the pixi workflow only runs the regression on Windows
 
@@ -74,27 +76,23 @@ def create_branch(full_name, sha):
     return f"{r.status_code} {r.json().get('message', '') if r.headers.get('content-type', '').startswith('application/json') else ''}".strip()
 
 
-def plugin_location(head_full_name, head_sha, name):
-    """'sofa' if the plugin lives in the SOFA tree (applications/plugins|projects), else 'fetched'."""
-    for folder in ("applications/plugins", "applications/projects"):
-        if api_get(f"repos/{head_full_name}/contents/{folder}/{name}?ref={head_sha}").status_code == 200:
-            return "sofa"
-    return "fetched"
-
-
 def default_branch(full_name):
     r = api_get(f"repos/{full_name}")
     r.raise_for_status()
     return r.json()["default_branch"]
 
 
-def plan_repo(name, dep, is_merged):
-    """Where and from which start point the references of the repo `name` are pushed (see the CLAUDE.md table)."""
-    if name in dep and not is_merged[name]:
-        full = split_repo_url(dep[name]["repo_url"])  # head repo of the DEP-PR
-        return {"url": f"https://github.com/{full}.git", "full_name": full, "base_branch": dep[name]["branch_name"],
-                "dep_pr_url": dep[name]["pr_url"]}
-    full = f"{DEFAULT_ORG}/{name}"
+def plan_regression_repo(dep, is_merged):
+    """Repository and start point of the references branch.
+
+    - SOFA-PR with an open DEP-PR on Regression: head repository and branch of that DEP-PR.
+    - Otherwise: sofa-framework/Regression, default branch.
+    """
+    if REGRESSION_REPO in dep and not is_merged[REGRESSION_REPO]:
+        full = split_repo_url(dep[REGRESSION_REPO]["repo_url"])  # head repo of the DEP-PR
+        return {"url": f"https://github.com/{full}.git", "full_name": full,
+                "base_branch": dep[REGRESSION_REPO]["branch_name"], "dep_pr_url": dep[REGRESSION_REPO]["pr_url"]}
+    full = f"{DEFAULT_ORG}/{REGRESSION_REPO}"
     return {"url": f"https://github.com/{full}.git", "full_name": full, "base_branch": default_branch(full),
             "dep_pr_url": None}
 
@@ -106,46 +104,26 @@ def main():
         print("Error: no [ci-update-ref {json}] tag found in the SOFA-PR description.")
         sys.exit(1)
 
-    pr_sha = pr_info.export_pr_sha(pr_data)  # PR_OWNER_URL, PR_BRANCH_NAME, PR_COMMIT_SHA in GITHUB_ENV
+    pr_info.export_pr_sha(pr_data)  # PR_OWNER_URL, PR_BRANCH_NAME, PR_COMMIT_SHA in GITHUB_ENV
     pr_info.check_body_for_tags(pr_data)
     dep, is_merged = pr_info.extract_ci_depends_on(pr_data)
     forced_builders = pr_info.extract_ci_force_builder(pr_data)
 
-    head_full_name = pr_data["head"]["repo"]["full_name"]
-    head_branch = pr_data["head"]["ref"]
+    # ---- create the branch on the Regression repository (never push to a DEP-PR branch itself)
+    repo = plan_regression_repo(dep, is_merged)
+    try:
+        repo["skipped"] = create_branch(repo["full_name"], branch_head_sha(repo["full_name"], repo["base_branch"]))
+    except requests.HTTPError as e:
+        repo["skipped"] = str(e)
+    if repo["skipped"] is not None:
+        print(f"Repository {repo['full_name']} skipped: {repo['skipped']}. No build will run.")
 
-    # ---- group the scenes by repository receiving the references
-    repos = {}  # id -> repo description
-    for key, scenes in update_ref.items():
-        if key == "sofa":
-            repo_id, kind = "Regression", "regression"
-        else:
-            kind = plugin_location(head_full_name, pr_sha, key)
-            repo_id = "sofa" if kind == "sofa" else key
-            kind = "sofa" if kind == "sofa" else "fetched"
-        if repo_id not in repos:
-            if kind == "sofa":
-                repos[repo_id] = {"url": f"https://github.com/{head_full_name}.git", "full_name": head_full_name,
-                                  "base_branch": head_branch, "dep_pr_url": None}
-            else:
-                repos[repo_id] = plan_repo(repo_id, dep, is_merged)
-            repos[repo_id].update({"id": repo_id, "kind": kind, "keys": [], "skipped": None})
-        repos[repo_id]["keys"].append(key)
+    payload = {"pr_number": PR_NUMBER, "branch": BRANCH, "scenes": update_ref, "regression": repo}
 
-    # ---- create the branches (never push to the SOFA-PR or DEP-PR branch itself)
-    for repo in repos.values():
-        try:
-            reason = create_branch(repo["full_name"], branch_head_sha(repo["full_name"], repo["base_branch"]))
-        except requests.HTTPError as e:
-            reason = str(e)
-        if reason is not None:
-            print(f"Repository {repo['full_name']} skipped: {reason}")
-            repo["skipped"] = reason
-
-    payload = {"pr_number": PR_NUMBER, "branch": BRANCH, "scenes": update_ref, "repos": list(repos.values())}
-
-    # ---- builders (same names as checkPRInfoBeforeBuild.py)
-    if forced_builders:
+    # ---- builders (same names as checkPRInfoBeforeBuild.py); none when the branch could not be created
+    if repo["skipped"] is not None:
+        pixi, sh = [], []
+    elif forced_builders:
         pixi = [b for b in forced_builders if b in ["ubuntu-latest", "macos-latest", "macos-15-intel", "windows-latest"]]
         sh = [b for b in forced_builders if b not in pixi]
     else:

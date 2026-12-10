@@ -2,7 +2,10 @@
 """Build-job steps of CI_generate_regression_references (run by CI_build_and_test / CI_macos_linux_windows_pixi).
 
   ci_update_ref_build.py prepare   delete the listed references, write the `--filter` regex to <BUILD_DIR>/ci_update_ref/filter.txt
-  ci_update_ref_build.py commit    commit the new references of this OS in each repository, rebase, push (with retries)
+  ci_update_ref_build.py commit    commit the new references of this OS in the Regression plugin, rebase, push (with retries)
+
+Every reference lives in the Regression plugin ($REGRESSION_DIR): the regression files of SOFA and of the plugins
+must declare a reference directory under `$REGRESSION_DIR`.
 
 Environment: CI_UPDATE_REF (JSON of ci_update_ref_setup.py), SRC_DIR, BUILD_DIR, REGRESSION_DIR,
              BUILD_COMMIT (hash or HEAD), GH_TOKEN (used by `gh auth setup-git`).
@@ -46,14 +49,6 @@ def input_folders():
     return [os.path.join(SRC_DIR, "examples"), os.path.join(SRC_DIR, "applications"), fetched_dir()]
 
 
-def repo_dir(repo):
-    if repo["kind"] == "regression":
-        return REGRESSION_DIR
-    if repo["kind"] == "sofa":
-        return SRC_DIR
-    return os.path.join(fetched_dir(), repo["id"])
-
-
 def plugin_root(key):
     """Root directory of the plugin `key` (see the location rules of the ci-update-ref format)."""
     if key == "sofa":
@@ -65,29 +60,47 @@ def plugin_root(key):
     return os.path.join(fetched_dir(), key)
 
 
-def active_scenes(payload):
-    """ci-update-ref structure restricted to the repositories that are not skipped."""
-    skipped = {k for r in payload["repos"] if r["skipped"] for k in r["keys"]}
-    return {k: v for k, v in payload["scenes"].items() if k not in skipped}
+def is_inside(path, root):
+    return os.path.abspath(path).startswith(os.path.abspath(root) + os.sep)
+
+
+def reference_folders(scenes):
+    """Reference folders `<ref_dir>/<os>` (absolute) of the listed scenes, with the scene value of each entry.
+
+    Returns {folder: [scene_value, ...]}. Raises ValueError if a scene is unknown or if its regression file
+    declares a reference directory outside of the Regression plugin.
+    """
+    current_os = os_name()
+    folders = {}
+    for key, scene_list in scenes.items():
+        root = plugin_root(key)
+        for scene in scene_list:
+            entries = RegressionUtils.find_scene_entries(input_folders(), os.path.join(root, scene))
+            if not entries:
+                raise ValueError(f"Scene '{scene}' of '{key}' is not listed in any regression file")
+            for regression_file, value, ref_dir in entries:
+                if not is_inside(ref_dir, REGRESSION_DIR):
+                    raise ValueError(f"{regression_file} declares the reference directory {ref_dir}, outside of the "
+                                     f"Regression plugin ({REGRESSION_DIR}): every reference must be under $REGRESSION_DIR")
+                folders.setdefault(os.path.abspath(os.path.join(ref_dir, current_os)), []).append(value)
+    return folders
 
 
 def prepare():
     payload = load_payload()
-    scenes = active_scenes(payload)
-    if not scenes:
-        print("Nothing to generate: every repository is skipped.")
-        regex = None
+    regex = None
+    if payload["regression"]["skipped"]:
+        print("Nothing to generate: the Regression branch could not be created.")
     else:
+        scenes = payload["scenes"]
         roots = {k: plugin_root(k) for k in scenes}
         regex = RegressionUtils.build_filter_from_update_ref(scenes, roots, input_folders())
-        current_os = os_name()
-        for key, scene_list in scenes.items():
-            for scene in scene_list:
-                for _, value, ref_dir in RegressionUtils.find_scene_entries(input_folders(), os.path.join(roots[key], scene)):
-                    prefix = RegressionUtils.reference_file_path(ref_dir, current_os, value)
-                    for ref_file in RegressionUtils.list_reference_files(prefix):
-                        print(f"Deleting {ref_file}")
-                        os.remove(ref_file)
+        for folder, values in reference_folders(scenes).items():
+            for value in values:
+                prefix = RegressionUtils.reference_file_path(os.path.dirname(folder), os.path.basename(folder), value)
+                for ref_file in RegressionUtils.list_reference_files(prefix):
+                    print(f"Deleting {ref_file}")
+                    os.remove(ref_file)
 
     out = Path(BUILD_DIR) / "ci_update_ref"
     out.mkdir(parents=True, exist_ok=True)
@@ -98,28 +111,14 @@ def prepare():
 # ======================================================================================================================
 
 
-def git(cwd, *args, check=True, capture=False):
-    return subprocess.run(["git", *args], cwd=cwd, check=check, text=True,
+def git(*args, check=True, capture=False):
+    return subprocess.run(["git", *args], cwd=REGRESSION_DIR, check=check, text=True,
                           stdout=subprocess.PIPE if capture else None)
 
 
-def reference_pathspecs(payload, cwd):
-    """Reference folders of this OS, for the scenes of the payload, that are inside the repository `cwd`."""
-    current_os = os_name()
-    roots = {k: plugin_root(k) for k in active_scenes(payload)}
-    specs = set()
-    for key, scene_list in active_scenes(payload).items():
-        for scene in scene_list:
-            for _, value, ref_dir in RegressionUtils.find_scene_entries(input_folders(), os.path.join(roots[key], scene)):
-                folder = os.path.abspath(os.path.join(ref_dir, current_os))
-                if folder.startswith(os.path.abspath(cwd) + os.sep):
-                    specs.add(os.path.relpath(folder, cwd).replace(os.sep, "/"))
-    return sorted(specs)
-
-
-def changed_files(cwd, pathspecs):
+def changed_files(pathspecs):
     """(modified_or_added, deleted) paths of the references, relative to the repository root."""
-    out = git(cwd, "status", "--porcelain", "-z", "--untracked-files=all", "--", *pathspecs, capture=True).stdout
+    out = git("status", "--porcelain", "-z", "--untracked-files=all", "--", *pathspecs, capture=True).stdout
     entries = [e for e in out.split("\0") if e]
     present, deleted = [], []
     for e in entries:
@@ -131,31 +130,37 @@ def changed_files(cwd, pathspecs):
 def build_commit_hash():
     commit = os.environ.get("BUILD_COMMIT", "HEAD")
     if commit in ("", "HEAD"):
-        commit = git(SRC_DIR, "rev-parse", "HEAD", capture=True).stdout.strip()
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=SRC_DIR, check=True, text=True,
+                                stdout=subprocess.PIPE).stdout.strip()
     return commit
 
 
-def commit_repo(repo, message, branch, payload):
-    cwd = repo_dir(repo)
-    pathspecs = reference_pathspecs(payload, cwd)
-    if not pathspecs:
-        print(f"{repo['id']}: no reference folder inside this repository.")
-        return True
-    present, deleted = changed_files(cwd, pathspecs)
-    if not present and not deleted:
-        print(f"{repo['id']}: no reference changed, nothing to commit.")
-        return True
+def commit():
+    payload = load_payload()
+    repo, branch = payload["regression"], payload["branch"]
+    if repo["skipped"]:
+        print("Nothing to commit: the Regression branch could not be created.")
+        return
+    # The OS name is the reference folder name, e.g. ubuntu / fedora / macos / windows
+    message = f"{os_name()} references from PR {payload['pr_number']} commit {build_commit_hash()}"
+    subprocess.run(["gh", "auth", "setup-git"], check=False)
 
-    # Keep the generated files aside: the repository may not be on the references branch (nor even contain it)
+    top = git("rev-parse", "--show-toplevel", capture=True).stdout.strip()
+    pathspecs = sorted({os.path.relpath(folder, top).replace(os.sep, "/") for folder in reference_folders(payload["scenes"])})
+    present, deleted = changed_files(pathspecs)
+    if not present and not deleted:
+        print("No reference changed, nothing to commit.")
+        return
+
+    # Keep the generated files aside: the Regression checkout is not on the references branch (nor may contain it)
     with tempfile.TemporaryDirectory() as tmp:
-        top = git(cwd, "rev-parse", "--show-toplevel", capture=True).stdout.strip()
         for path in present:
             dest = Path(tmp) / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(os.path.join(top, path), dest)
 
-        git(cwd, "fetch", repo["url"], f"+refs/heads/{branch}:refs/remotes/ci-update-ref/{branch}")
-        git(cwd, "checkout", "-f", "-B", branch, f"refs/remotes/ci-update-ref/{branch}")
+        git("fetch", repo["url"], f"+refs/heads/{branch}:refs/remotes/ci-update-ref/{branch}")
+        git("checkout", "-f", "-B", branch, f"refs/remotes/ci-update-ref/{branch}")
 
         for path in present:
             target = os.path.join(top, path)
@@ -165,33 +170,20 @@ def commit_repo(repo, message, branch, payload):
             if os.path.exists(os.path.join(top, path)):
                 os.remove(os.path.join(top, path))
 
-    git(cwd, "add", "-A", "--", *pathspecs)
-    if git(cwd, "diff", "--cached", "--quiet", check=False).returncode == 0:
-        print(f"{repo['id']}: references identical to the branch content, nothing to commit.")
-        return True
-    git(cwd, "commit", "-m", message)
+    git("add", "-A", "--", *pathspecs)
+    if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+        print("References identical to the branch content, nothing to commit.")
+        return
+    git("commit", "-m", message)
 
     for attempt in range(1, PUSH_RETRIES + 1):
-        git(cwd, "pull", "--rebase", repo["url"], branch)
-        if git(cwd, "push", repo["url"], f"HEAD:refs/heads/{branch}", check=False).returncode == 0:
-            print(f"{repo['id']}: references pushed on {repo['full_name']}:{branch}")
-            return True
+        git("pull", "--rebase", repo["url"], branch)
+        if git("push", repo["url"], f"HEAD:refs/heads/{branch}", check=False).returncode == 0:
+            print(f"References pushed on {repo['full_name']}:{branch}")
+            return
         print(f"Push rejected (attempt {attempt}/{PUSH_RETRIES}), retrying.")
         time.sleep(2 * attempt + random.uniform(0, 3))
-    return False
-
-
-def commit():
-    payload = load_payload()
-    # The OS name is the reference folder name, e.g. ubuntu / fedora / macos / windows
-    message = f"{os_name()} references from PR {payload['pr_number']} commit {build_commit_hash()}"
-    subprocess.run(["gh", "auth", "setup-git"], check=False)
-    ok = True
-    for repo in payload["repos"]:
-        if repo["skipped"]:
-            continue
-        ok = commit_repo(repo, message, payload["branch"], payload) and ok
-    sys.exit(0 if ok else 1)
+    sys.exit(1)
 
 
 if __name__ == "__main__":
