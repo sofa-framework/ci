@@ -1,6 +1,9 @@
 #!python
 
-import os, re, requests
+import os, re, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ci_update_ref_tools as tools  # every REST request is retried on 5xx with an exponential sleep
 
 GITHUB_TOKEN = os.getenv('GITHUB_TOKEN')
 POST_GITHUB_TOKEN = os.getenv('GH_TOKEN')
@@ -47,7 +50,8 @@ def fetch_pr_data():
     """Fetch the PR payload once and cache it."""
     if not hasattr(fetch_pr_data, "_cache"):
         pr_url = f"{API_URL}/pulls/{PR_NUMBER}"
-        response = requests.get(pr_url, headers=HEADERS)
+
+        response = tools.get(pr_url, headers=HEADERS)
 
         if response.status_code != 200:
             print(f"Failed to fetch pull request details: {response.status_code}")
@@ -62,7 +66,7 @@ def fetch_pr_data():
 def check_labels():
     global to_review_or_ready_label_found
     labels_url = f"{API_URL}/issues/{PR_NUMBER}/labels"
-    response = requests.get(labels_url, headers=HEADERS)
+    response = tools.get(labels_url, headers=HEADERS)
 
     if response.status_code != 200:
         print(f"Failed to fetch labels: {response.status_code}")
@@ -163,7 +167,7 @@ def extract_ci_depends_on(pr_data):
             pull_number = parts[6]
             dependency_request_url = f"https://api.github.com/repos/{owner}/{repo}/pulls/{pull_number}"
 
-            response = requests.get(dependency_request_url, headers=HEADERS)
+            response = tools.get(dependency_request_url, headers=HEADERS)
 
             if response.status_code != 200:
                 print(f"Failed to fetch pull request details: {response.status_code}")
@@ -215,7 +219,7 @@ def query_pr_files():
     pr_url = f"{API_URL}/pulls/{PR_NUMBER}/files"
     files, page = [], 1
     while True:
-        r = requests.get(pr_url, headers=HEADERS, params={"per_page": 100, "page": page})
+        r = tools.get(pr_url, headers=HEADERS, params={"per_page": 100, "page": page})
         r.raise_for_status()
         batch = r.json()
         files.extend(f["filename"] for f in batch)
@@ -253,7 +257,7 @@ def publish_github_message(message, prNB):
     url = f"{API_URL}/issues/{prNB}/comments"
     payload = {"body": message}
 
-    response = requests.post(url, headers=POST_HEADERS, json=payload)
+    response = tools.post(url, headers=POST_HEADERS, json=payload)
 
     if response.status_code == 201:
         print(f"✅ Comment successfully posted to PR #{prNB}")
@@ -269,7 +273,9 @@ def update_action_status(statusesUrl, context, state, description, target_url=No
     payload = {"context": context, "state": state, "description": description}
     if target_url is not None:
         payload["target_url"] = target_url
-    response = requests.post(statusesUrl, headers=POST_HEADERS, json=payload)
+
+    response = tools.post(statusesUrl, headers=POST_HEADERS, json=payload)
+
     if response.status_code == 201:
         print(f"✅ Status correctly updated")
         return response.json()
