@@ -45,9 +45,9 @@ os.environ["PR_NUMBER"] = PR_NUMBER
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import checkPRInfoBeforeBuild as pr_info  # noqa: E402  (reused: PR fetch, tags and ci-depends-on parsing)
+import ci_update_ref_tools as tools  # noqa: E402  (every REST request is retried on 5xx, see request())
 
 pr_info.API_URL = f"https://api.github.com/repos/{PR_REPO}"  # the INPUT-PR may not be on sofa-framework/sofa
-API = "https://api.github.com"
 BRANCH = f"ci/add_{PR_REPO.split('/')[1]}_pr{PR_NUMBER}_references"
 
 
@@ -66,8 +66,9 @@ def parse_ci_update_ref(body):
     return {k: v for k, v in data.items() if v}
 
 
-def api_get(path):
-    return requests.get(f"{API}/{path}", headers=pr_info.HEADERS)
+def api(method, path, **kwargs):
+    """GitHub REST request with retries on 5xx (ci_update_ref_tools.request)."""
+    return tools.api(method, path, pr_info.HEADERS, **kwargs)
 
 
 def split_repo_url(url):
@@ -76,15 +77,14 @@ def split_repo_url(url):
 
 
 def branch_head_sha(full_name, branch):
-    r = api_get(f"repos/{full_name}/git/ref/heads/{branch}")
+    r = api("GET", f"repos/{full_name}/git/ref/heads/{branch}")
     r.raise_for_status()
     return r.json()["object"]["sha"]
 
 
 def create_branch(full_name, sha):
     """Create BRANCH at `sha`. Returns None on success (or if it already exists), else the failure reason."""
-    r = requests.post(f"{API}/repos/{full_name}/git/refs", headers=pr_info.HEADERS,
-                      json={"ref": f"refs/heads/{BRANCH}", "sha": sha})
+    r = api("POST", f"repos/{full_name}/git/refs", json={"ref": f"refs/heads/{BRANCH}", "sha": sha})
     if r.status_code == 201:
         print(f"Branch {BRANCH} created on {full_name} at {sha}")
         return None
@@ -95,7 +95,7 @@ def create_branch(full_name, sha):
 
 
 def default_branch(full_name):
-    r = api_get(f"repos/{full_name}")
+    r = api("GET", f"repos/{full_name}")
     r.raise_for_status()
     return r.json()["default_branch"]
 

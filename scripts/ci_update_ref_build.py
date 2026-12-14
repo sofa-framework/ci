@@ -12,12 +12,10 @@ Environment: CI_UPDATE_REF (JSON of ci_update_ref_setup.py), SRC_DIR, BUILD_DIR,
 """
 import json
 import os
-import random
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 SRC_DIR = os.environ.get("SRC_DIR")
@@ -28,6 +26,9 @@ REGRESSION_DIR = os.environ.get("REGRESSION_DIR")
 sys.path.insert(0, os.path.join(REGRESSION_DIR or "", "SofaRegressionProgram", "tools"))
 import RegressionUtils  # noqa: E402
 import RegressionHelper  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ci_update_ref_tools as tools  # noqa: E402  (shared retry loop with exponential sleep)
 
 PUSH_RETRIES = 5
 
@@ -175,14 +176,14 @@ def commit():
         return
     git("commit", "-m", message)
 
-    for attempt in range(1, PUSH_RETRIES + 1):
+    def rebase_and_push():
         git("pull", "--rebase", repo["url"], branch)
-        if git("push", repo["url"], f"HEAD:refs/heads/{branch}", check=False).returncode == 0:
-            print(f"References pushed on {repo['full_name']}:{branch}")
-            return
-        print(f"Push rejected (attempt {attempt}/{PUSH_RETRIES}), retrying.")
-        time.sleep(2 * attempt + random.uniform(0, 3))
-    sys.exit(1)
+        return git("push", repo["url"], f"HEAD:refs/heads/{branch}", check=False).returncode
+
+    # Concurrent jobs push on the same branch: a rejected push is retried after a rebase, with exponential sleep
+    if tools.retry(rebase_and_push, retries=PUSH_RETRIES, retry_on=lambda rc: rc != 0, what="git push") != 0:
+        sys.exit(1)
+    print(f"References pushed on {repo['full_name']}:{branch}")
 
 
 if __name__ == "__main__":

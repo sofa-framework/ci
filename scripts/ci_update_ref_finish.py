@@ -14,8 +14,6 @@ import os
 import re
 import sys
 
-import requests
-
 if not os.environ.get("GITHUB_TOKEN") or not os.environ.get("PR_URL"):
     print("Error: GITHUB_TOKEN and PR_URL are required.")
     sys.exit(1)
@@ -23,13 +21,14 @@ if not os.environ.get("GITHUB_TOKEN") or not os.environ.get("PR_URL"):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ci_update_ref_setup import parse_pr_url  # noqa: E402  (importing it also sets PR_NUMBER and pr_info.API_URL)
 import checkPRInfoBeforeBuild as pr_info  # noqa: E402  (reused: HEADERS, fetch_pr_data, publish_github_message)
+import ci_update_ref_tools as tools  # noqa: E402  (every REST request is retried on 5xx, see request())
 
-API = "https://api.github.com"
 PR_REPO, PR_NUMBER = parse_pr_url(os.environ["PR_URL"])
 
 
 def api(method, path, **kwargs):
-    return requests.request(method, f"{API}/{path}", headers=pr_info.HEADERS, **kwargs)
+    """GitHub REST request with retries on 5xx (ci_update_ref_tools.request)."""
+    return tools.api(method, path, pr_info.HEADERS, **kwargs)
 
 
 def failed_os_jobs():
