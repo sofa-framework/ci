@@ -9,14 +9,8 @@ if [ "$REF_TYPE" = "pull" ]; then
     WORK_FOLDER=$GITHUB_WORKSPACE/PR$BRANCH_OR_PR_NUMBER
 elif [[ "$GITHUB_WORKFLOW" == *regression* ]]; then
     echo "Setting env for regression references generation"
-    cat "$GITHUB_EVENT_PATH"
-    if cat "$GITHUB_EVENT_PATH" | grep -q "ci-update-ref"; then
-        REPOSITORY_NAME=$(jq -r '.inputs.["ci-update-ref"] | fromjson | .pr_repo' "$GITHUB_EVENT_PATH")
-        BRANCH_OR_PR_NUMBER=$(jq -r '.inputs.["ci-update-ref"] | fromjson | .pr_number' "$GITHUB_EVENT_PATH")
-        WORK_FOLDER=$GITHUB_WORKSPACE/RegGen/${REPOSITORY_NAME}/PR${BRANCH_OR_PR_NUMBER}
-    else
-        WORK_FOLDER=$GITHUB_WORKSPACE/RegGen/${GITHUB_RUN_ID}/ATT${GITHUB_RUN_ATTEMPT}
-    fi
+    [[ $(jq -r '.inputs.pr_url' "$GITHUB_EVENT_PATH") =~ github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]] && export SUB_PATH="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/PR${BASH_REMATCH[3]}"
+    WORK_FOLDER=$GITHUB_WORKSPACE/RegGen/${SUB_PATH}/ATT${GITHUB_RUN_ATTEMPT}
 else
     if [ "$GITHUB_REPOSITORY_OWNER" != "sofa-framework" ]; then
         echo "This commit doesn't belong to the sofa-framework repository, exiting the job"
