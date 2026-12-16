@@ -9,6 +9,7 @@ if [ "$REF_TYPE" = "pull" ]; then
     WORK_FOLDER=$GITHUB_WORKSPACE/PR$BRANCH_OR_PR_NUMBER
 elif [[ "$GITHUB_WORKFLOW" == *regression* ]]; then
     echo "Setting env for regression references generation"
+    cat "$GITHUB_EVENT_PATH"
     if cat "$GITHUB_EVENT_PATH" | grep -q "ci-update-ref"; then
         REPOSITORY_NAME=$(jq -r '.inputs.["ci-update-ref"] | fromjson | .pr_repo' "$GITHUB_EVENT_PATH")
         BRANCH_OR_PR_NUMBER=$(jq -r '.inputs.["ci-update-ref"] | fromjson | .pr_number' "$GITHUB_EVENT_PATH")
