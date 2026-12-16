@@ -9,8 +9,8 @@ if [ "$REF_TYPE" = "pull" ]; then
     WORK_FOLDER=$GITHUB_WORKSPACE/PR$BRANCH_OR_PR_NUMBER
 elif [[ "$GITHUB_WORKFLOW" == *regression* ]]; then
     echo "Setting env for regression references generation"
-    REPOSITORY_NAME=$(jq -r '.inputs.ci-update-ref | fromjson | .regression.pr_repo' "$GITHUB_EVENT_PATH")
-    BRANCH_OR_PR_NUMBER=$(jq -r '.inputs.ci-update-ref | fromjson | .regression.pr_number' "$GITHUB_EVENT_PATH")
+    REPOSITORY_NAME=$(jq -r '.inputs.["ci-update-ref"] | fromjson | .regression.pr_repo' "$GITHUB_EVENT_PATH")
+    BRANCH_OR_PR_NUMBER=$(jq -r '.inputs.["ci-update-ref"] | fromjson | .regression.pr_number' "$GITHUB_EVENT_PATH")
     WORK_FOLDER=$GITHUB_WORKSPACE/RegGen/${REPOSITORY_NAME}/PR${BRANCH_OR_PR_NUMBER}
 else
     if [ "$GITHUB_REPOSITORY_OWNER" != "sofa-framework" ]; then
