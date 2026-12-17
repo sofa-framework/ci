@@ -29,7 +29,11 @@ PR_REPO, PR_NUMBER = parse_pr_url(os.environ["PR_URL"])
 
 def api(method, path, **kwargs):
     """GitHub REST request with retries on 5xx (ci_update_ref_tools.request)."""
-    return tools.api(method, path, pr_info.HEADERS, **kwargs)
+    if(method == "POST"):
+        header = pr_info.POST_HEADERS
+    else:
+        header = pr_info.HEADERS
+    return tools.api(method, path, header, **kwargs)
 
 
 def run_url():
