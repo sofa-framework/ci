@@ -11,6 +11,10 @@ The INPUT-PR (environment PR_URL, e.g. https://github.com/sofa-framework/SofaPyt
   structure, so that the build checks it out instead of the default branch of its repository.
 In both cases the `[ci-depends-on ...]` tags of the INPUT-PR description are honored.
 
+The references are pushed on the branch BRANCH of the Regression repository (never on a DEP-PR branch itself), with
+one exception: when the Regression DEP-PR is the REF-PR of this very INPUT-PR (its head is BRANCH, as the summary
+comment of a previous run asked the user to add it), the references are pushed into that REF-PR, which is updated.
+
 Environment: GITHUB_TOKEN (the bot token), PR_URL, GITHUB_ENV.
 Terminology: INPUT-PR, DEP-PR (ci-depends-on) and REF-PR (see the finish script).
 """
@@ -110,19 +114,35 @@ def add_input_pr_to_depends_on(pr_data, dep, is_merged):
     is_merged[key] = pr_data["state"] == "closed"
 
 
+def pr_base_branch(pr_url):
+    """Base branch name of a PR given by its URL."""
+    full_name, number = parse_pr_url(pr_url)
+    r = api("GET", f"repos/{full_name}/pulls/{number}")
+    r.raise_for_status()
+    return r.json()["base"]["ref"]
+
+
 def plan_regression_repo(dep, is_merged):
     """Repository and start point of the references branch.
 
-    - open DEP-PR on Regression (the INPUT-PR itself when it is on Regression): head repository and branch of that PR;
+    - open DEP-PR on Regression whose head is BRANCH, i.e. the REF-PR opened by a previous run for this INPUT-PR:
+      head repository of that PR, its base branch as start point, `ref_pr_url` set (the REF-PR is updated in place);
+    - other open DEP-PR on Regression (the INPUT-PR itself when it is on Regression): head repository and branch
+      of that PR, `dep_pr_url` set (a REF-PR is opened on that branch);
     - otherwise: sofa-framework/Regression, default branch.
     """
     if REGRESSION_REPO in dep and not is_merged[REGRESSION_REPO]:
         full = split_repo_url(dep[REGRESSION_REPO]["repo_url"])  # head repo of the DEP-PR
+        if dep[REGRESSION_REPO]["branch_name"] == BRANCH:
+            return {"url": f"https://github.com/{full}.git", "full_name": full,
+                    "base_branch": pr_base_branch(dep[REGRESSION_REPO]["pr_url"]), "dep_pr_url": None,
+                    "ref_pr_url": dep[REGRESSION_REPO]["pr_url"]}
         return {"url": f"https://github.com/{full}.git", "full_name": full,
-                "base_branch": dep[REGRESSION_REPO]["branch_name"], "dep_pr_url": dep[REGRESSION_REPO]["pr_url"]}
+                "base_branch": dep[REGRESSION_REPO]["branch_name"], "dep_pr_url": dep[REGRESSION_REPO]["pr_url"],
+                "ref_pr_url": None}
     full = f"{DEFAULT_ORG}/{REGRESSION_REPO}"
     return {"url": f"https://github.com/{full}.git", "full_name": full, "base_branch": default_branch(full),
-            "dep_pr_url": None}
+            "dep_pr_url": None, "ref_pr_url": None}
 
 
 def main():
@@ -145,10 +165,16 @@ def main():
         add_input_pr_to_depends_on(pr_data, dep, is_merged)
         sofa_branch = "master"
 
-    # ---- create the branch on the Regression repository (never push to a DEP-PR branch itself)
+    # ---- create the branch on the Regression repository (never push to a DEP-PR branch itself, except when the
+    # DEP-PR is the REF-PR of this INPUT-PR: its head is the branch, the references are pushed into it)
     repo = plan_regression_repo(dep, is_merged)
     try:
-        repo["skipped"] = create_branch(repo["full_name"], branch_head_sha(repo["full_name"], repo["base_branch"]))
+        if repo["ref_pr_url"]:
+            print(f"Branch {BRANCH} of {repo['full_name']} is the head of the REF-PR {repo['ref_pr_url']}: "
+                  f"the references are pushed into it")
+            repo["skipped"] = None
+        else:
+            repo["skipped"] = create_branch(repo["full_name"], branch_head_sha(repo["full_name"], repo["base_branch"]))
     except requests.HTTPError as e:
         repo["skipped"] = str(e)
     if repo["skipped"] is not None:
