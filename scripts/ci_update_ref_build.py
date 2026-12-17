@@ -50,15 +50,51 @@ def input_folders():
     return [os.path.join(SRC_DIR, "examples"), os.path.join(SRC_DIR, "applications"), fetched_dir()]
 
 
+def plugin_folders():
+    """Folders holding the plugins, in lookup order: in-tree plugins and projects, then the fetched externals."""
+    return [os.path.join(SRC_DIR, "applications", "plugins"), os.path.join(SRC_DIR, "applications", "projects"),
+            fetched_dir()]
+
+
+def list_plugins(folder):
+    """Plugin directories of `folder` (the `<name>-build` / `<name>-temp` folders of the fetched externals excluded)."""
+    if not os.path.isdir(folder):
+        return []
+    return sorted(d for d in os.listdir(folder)
+                  if os.path.isdir(os.path.join(folder, d)) and not d.endswith(("-build", "-temp")))
+
+
+def find_plugin_dir(folder, key):
+    """Directory of the plugin `key` in `folder`, or None.
+
+    The key is a GitHub repository name, which is case-insensitive (SofaSPHFluid names the SofaSphFluid
+    checkout): an exact match wins, else the case-insensitive one. Linux file systems are case-sensitive, so
+    the directory name actually present is returned.
+    """
+    exact = os.path.join(folder, key)
+    if os.path.isdir(exact):
+        return exact
+    for name in list_plugins(folder):
+        if name.lower() == key.lower():
+            return os.path.join(folder, name)
+    return None
+
+
 def plugin_root(key):
-    """Root directory of the plugin `key` (see the location rules of the ci-update-ref format)."""
-    if key == "sofa":
+    """Root directory of the repository `key` of the ci-update-ref format: `sofa` is the SOFA sources, any other
+    key is the plugin checked out under applications/plugins, applications/projects or the fetched externals.
+
+    Raises ValueError if no such plugin is checked out (the key is matched case-insensitively, see find_plugin_dir).
+    """
+    if key.lower() == "sofa":
         return SRC_DIR
-    for folder in ("plugins", "projects"):
-        candidate = os.path.join(SRC_DIR, "applications", folder, key)
-        if os.path.isdir(candidate):
-            return candidate
-    return os.path.join(fetched_dir(), key)
+    for folder in plugin_folders():
+        found = find_plugin_dir(folder, key)
+        if found is not None:
+            return found
+    available = sorted({name for folder in plugin_folders() for name in list_plugins(folder)})
+    raise ValueError(f"Unknown repository '{key}' in ci-update-ref: no plugin directory of that name (case-insensitive) "
+                     f"under {', '.join(plugin_folders())}. Checked-out plugins: {', '.join(available) or 'none'}")
 
 
 def is_inside(path, root):
