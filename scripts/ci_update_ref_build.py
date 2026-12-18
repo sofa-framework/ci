@@ -68,13 +68,14 @@ def find_plugin_dir(folder, key):
     """Directory of the plugin `key` in `folder`, or None.
 
     The key is a GitHub repository name, which is case-insensitive (SofaSPHFluid names the SofaSphFluid
-    checkout): an exact match wins, else the case-insensitive one. Linux file systems are case-sensitive, so
-    the directory name actually present is returned.
+    checkout): an exact match wins, else the case-insensitive one. The directory name actually present on
+    disk is always returned: on Windows `os.path.isdir` accepts any casing, but the regression files are
+    found by walking the file system, so a root spelled like the key would never match their paths.
     """
-    exact = os.path.join(folder, key)
-    if os.path.isdir(exact):
-        return exact
-    for name in list_plugins(folder):
+    names = list_plugins(folder)
+    if key in names:
+        return os.path.join(folder, key)
+    for name in names:
         if name.lower() == key.lower():
             return os.path.join(folder, name)
     return None
@@ -98,7 +99,7 @@ def plugin_root(key):
 
 
 def is_inside(path, root):
-    return os.path.abspath(path).startswith(os.path.abspath(root) + os.sep)
+    return RegressionUtils.is_under(os.path.abspath(path), os.path.abspath(root))
 
 
 def reference_folders(scenes):
